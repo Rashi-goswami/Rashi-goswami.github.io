@@ -1,0 +1,337 @@
+---
+import "../styles/global.css";
+import PixelIcon from "../components/PixelIcon.astro";
+import BootScreen from "../components/BootScreen.astro";
+import TerminalModal from "../components/TerminalModal.astro";
+import PixelToast from "../components/PixelToast.astro";
+import { PROFILE } from "../data/profile";
+import { withBase } from "../lib/url";
+
+interface Props {
+  title?: string;
+  description?: string;
+  activeNav?: "home" | "journal";
+}
+
+const defaultUnlockedIds = PROFILE.achievements.filter((a) => a.unlocked).map((a) => a.id);
+const totalBadges = PROFILE.achievements.length;
+const metaAchCfg = { defaultUnlocked: defaultUnlockedIds, total: totalBadges };
+
+const {
+  title = `${PROFILE.brand} // ${PROFILE.roleBadge}`,
+  description = PROFILE.metaDescription,
+  activeNav = "home"
+} = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#080808" />
+    <title>{title}</title>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">SKIP TO CONTENT</a>
+    <div class="crt-overlay" aria-hidden="true"></div>
+    <BootScreen />
+
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href={withBase("")}>
+          <PixelIcon name="disk" size={16} />
+          <span>{PROFILE.brand}<span class="brand-cursor" aria-hidden="true"></span></span>
+        </a>
+
+        <nav class="hud-nav" aria-label="Primary navigation">
+          <a href={withBase("#world")} class={activeNav === "home" ? "active" : ""}>
+            <span class="nav-idx">01</span>WORLD
+          </a>
+          <a href={withBase("#about")}>
+            <span class="nav-idx">02</span>DOSSIER
+          </a>
+          <a href={withBase("#projects")}>
+            <span class="nav-idx">03</span>LOOT
+          </a>
+          <a href={withBase("journal/")} class={activeNav === "journal" ? "active" : ""}>
+            <span class="nav-idx">04</span>LOGS
+          </a>
+          <a href={withBase("#contact")}>
+            <span class="nav-idx">05</span>COMMS
+          </a>
+        </nav>
+
+        <div class="hud-controls">
+          <button type="button" class="hud-chip active" id="crt-toggle" aria-pressed="true" title="Toggle CRT scanlines">
+            <PixelIcon name="crt" size={12} />
+            <span>CRT</span>
+          </button>
+          <button type="button" class="hud-chip" id="sfx-toggle" aria-pressed="false" title="Toggle 8-bit sound effects">
+            <PixelIcon name="sound-off" size={12} />
+            <span id="sfx-label">SFX</span>
+          </button>
+          <span class="hud-status" aria-label="System online">
+            <i class="status-dot" aria-hidden="true"></i>ONLINE
+          </span>
+          <button
+            type="button"
+            class="hud-chip menu-toggle"
+            id="menu-toggle"
+            aria-expanded="false"
+            aria-controls="mobile-nav"
+            aria-label="Toggle menu"
+          >
+            MENU
+          </button>
+        </div>
+      </div>
+
+      <div class="scroll-gauge" aria-hidden="true">
+        <div class="scroll-gauge-fill" id="scroll-gauge-fill"></div>
+      </div>
+    </header>
+
+    <nav class="mobile-nav" id="mobile-nav" aria-label="Mobile navigation">
+      <a href={withBase("#world")}>[01] WORLD // HUB</a>
+      <a href={withBase("#about")}>[02] PLAYER DOSSIER</a>
+      <a href={withBase("#projects")}>[03] INVENTORY / LOOT</a>
+      <a href={withBase("journal/")}>[04] FIELD LOGS</a>
+      <a href={withBase("#contact")}>[05] OPEN COMMS</a>
+    </nav>
+
+    <main id="main-content">
+      <slot />
+    </main>
+
+    <footer class="footer">
+      <span>&copy; {new Date().getFullYear()} {PROFILE.footerCopy}</span>
+      <span>{PROFILE.footerSub}</span>
+      <a href={PROFILE.sourceUrl} target="_blank" rel="noreferrer">[ SOURCE &#8599; ]</a>
+    </footer>
+
+    <div class="bottombar" role="status" aria-live="polite" data-ach-cfg={JSON.stringify(metaAchCfg)}>
+      <div class="bottombar-group">
+        <span id="loc-readout">LOC: {PROFILE.sectorTitle}</span>
+        <span class="bottombar-hide-sm" style="color:var(--px-muted);">|</span>
+        <span class="xp-readout" id="xp-readout">XP: 0000</span>
+        <span class="bottombar-hide-sm" id="badge-count" style="color:var(--px-muted);">BADGES: {defaultUnlockedIds.length}/{totalBadges}</span>
+      </div>
+      <div class="bottombar-group">
+        <span class="bottombar-hide-sm" style="color:var(--px-muted);">KEY: [ ` ]</span>
+        <button type="button" class="term-launch" id="term-launch">
+          <span>&gt;_</span>TERM
+        </button>
+      </div>
+    </div>
+
+    <TerminalModal />
+    <PixelToast />
+
+    <script>
+      // Global CRT, SFX Web Audio Synth, Achievements, XP & Scroll Progress
+      const crtBtn = document.getElementById("crt-toggle");
+      const sfxBtn = document.getElementById("sfx-toggle");
+      const menuBtn = document.getElementById("menu-toggle");
+      const mobileNav = document.getElementById("mobile-nav");
+      const gauge = document.getElementById("scroll-gauge-fill");
+      const termLaunch = document.getElementById("term-launch");
+      const toastStack = document.getElementById("px-toast-stack");
+      const xpEl = document.getElementById("xp-readout");
+      const badgeEl = document.getElementById("badge-count");
+
+      // Persistent CRT state
+      let crtOn = localStorage.getItem("px_crt") !== "0";
+      const applyCrt = () => {
+        document.body.classList.toggle("crt-off", !crtOn);
+        crtBtn?.classList.toggle("active", crtOn);
+        crtBtn?.setAttribute("aria-pressed", String(crtOn));
+      };
+      applyCrt();
+
+      const toggleCrt = () => {
+        crtOn = !crtOn;
+        localStorage.setItem("px_crt", crtOn ? "1" : "0");
+        applyCrt();
+        playSfx("blip");
+      };
+      crtBtn?.addEventListener("click", toggleCrt);
+      window.addEventListener("px:toggle-crt", toggleCrt);
+
+      // Pure Web Audio 8-bit chiptune SFX synthesizer (no external files!)
+      let sfxOn = localStorage.getItem("px_sfx") === "1";
+      let audioCtx: AudioContext | null = null;
+
+      const applySfxUi = () => {
+        sfxBtn?.classList.toggle("active", sfxOn);
+        sfxBtn?.setAttribute("aria-pressed", String(sfxOn));
+        const label = document.getElementById("sfx-label");
+        if (label) label.textContent = sfxOn ? "SFX*" : "SFX";
+      };
+      applySfxUi();
+
+      const playSfx = (type: string) => {
+        if (!sfxOn) return;
+        const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (!AC) return;
+        if (!audioCtx) audioCtx = new AC();
+        if (audioCtx.state === "suspended") audioCtx.resume();
+
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = "square";
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        gain.gain.setValueAtTime(0.04, now);
+
+        switch (type) {
+          case "blip":
+            osc.frequency.setValueAtTime(520, now);
+            osc.frequency.exponentialRampToValueAtTime(760, now + 0.045);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+            osc.start(now); osc.stop(now + 0.065);
+            break;
+          case "open":
+            osc.frequency.setValueAtTime(280, now);
+            osc.frequency.setValueAtTime(420, now + 0.04);
+            osc.frequency.setValueAtTime(640, now + 0.08);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+            osc.start(now); osc.stop(now + 0.15);
+            break;
+          case "close":
+            osc.frequency.setValueAtTime(480, now);
+            osc.frequency.setValueAtTime(260, now + 0.05);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+            osc.start(now); osc.stop(now + 0.12);
+            break;
+          case "unlock":
+          case "boot":
+            osc.frequency.setValueAtTime(392, now);
+            osc.frequency.setValueAtTime(523, now + 0.06);
+            osc.frequency.setValueAtTime(659, now + 0.12);
+            osc.frequency.setValueAtTime(784, now + 0.18);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
+            osc.start(now); osc.stop(now + 0.31);
+            break;
+          default:
+            osc.frequency.setValueAtTime(440, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+            osc.start(now); osc.stop(now + 0.055);
+        }
+      };
+
+      const toggleSfx = () => {
+        sfxOn = !sfxOn;
+        localStorage.setItem("px_sfx", sfxOn ? "1" : "0");
+        applySfxUi();
+        if (sfxOn) playSfx("open");
+      };
+      sfxBtn?.addEventListener("click", toggleSfx);
+      window.addEventListener("px:toggle-sfx", toggleSfx);
+      window.addEventListener("px:sfx", (e) => playSfx(String((e as CustomEvent).detail || "blip")));
+
+      // Mobile nav
+      menuBtn?.addEventListener("click", () => {
+        const open = mobileNav?.classList.toggle("open") ?? false;
+        menuBtn.setAttribute("aria-expanded", String(open));
+        playSfx(open ? "open" : "close");
+      });
+      mobileNav?.querySelectorAll("a").forEach((a) =>
+        a.addEventListener("click", () => {
+          mobileNav.classList.remove("open");
+          menuBtn?.setAttribute("aria-expanded", "false");
+        })
+      );
+
+      // Terminal launcher
+      termLaunch?.addEventListener("click", () => {
+        window.dispatchEvent(new CustomEvent("px:open-term"));
+      });
+
+      // Click SFX on buttons
+      document.addEventListener("click", (e) => {
+        const el = (e.target as HTMLElement | null)?.closest(".px-btn, .filter-tab, .save-slot");
+        if (el) playSfx("blip");
+      });
+
+      // Scroll progress pixel bar
+      const updateScroll = () => {
+        const h = document.documentElement.scrollHeight - window.innerHeight;
+        const pct = h > 0 ? Math.min(100, Math.max(0, (window.scrollY / h) * 100)) : 0;
+        if (gauge) gauge.style.width = `${pct}%`;
+      };
+      window.addEventListener("scroll", updateScroll, { passive: true });
+      updateScroll();
+
+      // Achievements & XP tracker (read dynamically from config)
+      const bottomBarEl = document.querySelector<HTMLElement>(".bottombar");
+      const achCfg = JSON.parse(bottomBarEl?.dataset.achCfg || '{"defaultUnlocked":[],"total":0}');
+      const DEFAULT_UNLOCKED: string[] = achCfg.defaultUnlocked || [];
+      const TOTAL_BADGES: number = achCfg.total || DEFAULT_UNLOCKED.length;
+      const loadUnlocked = (): string[] => {
+        try {
+          const parsed = JSON.parse(localStorage.getItem("px_ach") || "[]");
+          return Array.from(new Set([...DEFAULT_UNLOCKED, ...parsed]));
+        } catch {
+          return [...DEFAULT_UNLOCKED];
+        }
+      };
+
+      const loadXp = (): number => Number(localStorage.getItem("px_xp") || "0");
+
+      const showToast = (title: string, sub: string) => {
+        if (!toastStack) return;
+        const t = document.createElement("div");
+        t.className = "px-toast";
+        const badge = document.createElement("span");
+        badge.textContent = "[★]";
+        badge.style.fontSize = "12px";
+        const wrap = document.createElement("div");
+        const strong = document.createElement("strong");
+        strong.textContent = title;
+        const small = document.createElement("small");
+        small.textContent = sub;
+        wrap.appendChild(strong);
+        wrap.appendChild(small);
+        t.appendChild(badge);
+        t.appendChild(wrap);
+        toastStack.appendChild(t);
+        window.setTimeout(() => t.remove(), 3400);
+      };
+
+      const syncAchUi = () => {
+        const unlocked = loadUnlocked();
+        const xp = loadXp();
+        if (xpEl) xpEl.textContent = `XP: ${String(xp).padStart(4, "0")}`;
+        if (badgeEl) badgeEl.textContent = `BADGES: ${unlocked.length}/${TOTAL_BADGES}`;
+        document.querySelectorAll<HTMLElement>("[data-ach-id]").forEach((card) => {
+          const id = card.dataset.achId || "";
+          card.classList.toggle("unlocked", unlocked.includes(id));
+        });
+      };
+      syncAchUi();
+
+      window.addEventListener("px:toast", (e) => {
+        const d = (e as CustomEvent).detail || {};
+        showToast(d.title || "NOTICE", d.sub || "");
+      });
+
+      window.addEventListener("px:unlock", (e) => {
+        const d = (e as CustomEvent).detail || {};
+        const id = String(d.id || "");
+        const xpGain = Number(d.xp || 50);
+        if (!id) return;
+        const unlocked = loadUnlocked();
+        if (unlocked.includes(id)) return;
+        unlocked.push(id);
+        localStorage.setItem("px_ach", JSON.stringify(unlocked));
+        localStorage.setItem("px_xp", String(loadXp() + xpGain));
+        syncAchUi();
+        playSfx("unlock");
+        showToast(`BADGE UNLOCKED (+${xpGain} XP)`, id.toUpperCase());
+      });
+    </script>
+  </body>
+</html>

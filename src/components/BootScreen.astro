@@ -1,0 +1,73 @@
+---
+import { PROFILE } from "../data/profile";
+---
+
+<div class="boot-screen hidden" id="boot-screen" role="dialog" aria-modal="true" aria-label="System boot sequence">
+  <div class="boot-box">
+    <p class="eyebrow"><span class="eyebrow-tag">BIOS</span> {PROFILE.osVersion}</p>
+    <h2 class="boot-logo">{PROFILE.brand}<span class="blink">_</span></h2>
+    <div class="boot-lines" id="boot-lines"></div>
+    <div class="boot-bar" id="boot-bar" aria-hidden="true">
+      {Array.from({ length: 16 }).map(() => <i />)}
+    </div>
+    <div class="boot-foot">
+      <span>PRESS ANY KEY / CLICK TO SKIP</span>
+      <button type="button" class="px-btn sm primary" id="boot-skip">[ ENTER ]</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const screen = document.getElementById("boot-screen");
+  const linesEl = document.getElementById("boot-lines");
+  const barEls = Array.from(document.querySelectorAll("#boot-bar i"));
+  const skipBtn = document.getElementById("boot-skip");
+
+  const alreadyBooted = sessionStorage.getItem("px_booted") === "1";
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  if (screen && linesEl && !alreadyBooted && !reduced) {
+    screen.classList.remove("hidden");
+    const steps = [
+      "[ OK ] INIT MONOCHROME DISPLAY (1-BIT)",
+      "[ OK ] MOUNT SEC_KERNEL & PACKET BUS",
+      "[ OK ] LOAD SPRITE_ATLAS // SECTOR_00",
+      "[ OK ] READY. WELCOME, PLAYER."
+    ];
+    let idx = 0;
+    let barIdx = 0;
+    let closed = false;
+
+    const finish = () => {
+      if (closed) return;
+      closed = true;
+      sessionStorage.setItem("px_booted", "1");
+      screen.classList.add("hidden");
+      window.removeEventListener("keydown", finish);
+      clearInterval(timer);
+      window.dispatchEvent(new CustomEvent("px:sfx", { detail: "boot" }));
+    };
+
+    const timer = window.setInterval(() => {
+      if (barIdx < barEls.length) {
+        barEls[barIdx].classList.add("on");
+        barIdx++;
+      }
+      const targetLine = Math.min(steps.length, Math.ceil((barIdx / barEls.length) * steps.length));
+      while (idx < targetLine) {
+        const div = document.createElement("div");
+        div.textContent = steps[idx];
+        linesEl.appendChild(div);
+        idx++;
+      }
+      if (barIdx >= barEls.length) {
+        clearInterval(timer);
+        window.setTimeout(finish, 280);
+      }
+    }, 85);
+
+    skipBtn?.addEventListener("click", finish);
+    screen.addEventListener("click", finish);
+    window.addEventListener("keydown", finish, { once: true });
+  }
+</script>

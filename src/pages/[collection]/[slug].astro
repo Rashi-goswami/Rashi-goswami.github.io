@@ -1,0 +1,63 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import PixelIcon from "../../components/PixelIcon.astro";
+import { withBase, formatIST } from "../../lib/url";
+import { getCollection, render } from "astro:content";
+
+export async function getStaticPaths() {
+  const names = ["writeups", "notes", "sidequests"] as const;
+  const entries = (await Promise.all(names.map((n) => getCollection(n)))).flat();
+  return entries.map((entry) => ({
+    params: { collection: entry.collection, slug: entry.id },
+    props: { entry }
+  }));
+}
+
+const { entry } = Astro.props;
+const { Content } = await render(entry);
+---
+
+<BaseLayout title={`${entry.data.title} // MEMORY_`} description={entry.data.description} activeNav="journal">
+  <article class="article-wrap">
+    <a class="px-btn sm" href={withBase("journal/")} style="margin-bottom:20px;">
+      &lt; BACK TO ARCHIVE
+    </a>
+
+    <div class="px-win">
+      <div class="px-titlebar">
+        <div class="px-titlebar-left">
+          <PixelIcon name="book" size={12} />
+          <span>{entry.collection.toUpperCase()} // {entry.data.category ?? "FIELD ENTRY"}</span>
+        </div>
+        <div class="px-win-dots" aria-hidden="true"><span></span><span class="filled"></span></div>
+      </div>
+
+      <div class="px-win-body">
+        <header class="article-head">
+          <p class="eyebrow"><span class="eyebrow-tag">LOG</span> {entry.collection.toUpperCase()}</p>
+          <h1>{entry.data.title}</h1>
+          <p class="article-deck">{entry.data.description}</p>
+          <div class="tag-row">
+            {entry.data.tags.map((t) => <span>{t}</span>)}
+          </div>
+          <div class="article-meta">
+            <time datetime={entry.data.published.toISOString()}>
+              PUBLISHED: {formatIST(entry.data.published, "long")}
+            </time>
+            {entry.data.updated && (
+              <span> &middot; UPDATED: {formatIST(entry.data.updated, "long")}</span>
+            )}
+          </div>
+        </header>
+
+        <div class="prose">
+          <Content />
+        </div>
+      </div>
+    </div>
+
+    <div style="margin-top:20px;">
+      <a class="px-btn sm" href={withBase("journal/")}>&lt; RETURN TO ALL LOGS</a>
+    </div>
+  </article>
+</BaseLayout>

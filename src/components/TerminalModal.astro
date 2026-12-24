@@ -1,0 +1,265 @@
+---
+import PixelIcon from "./PixelIcon.astro";
+import { PROFILE } from "../data/profile";
+import { withBase } from "../lib/url";
+
+const termPayload = {
+  brand: PROFILE.brand,
+  handle: PROFILE.handle,
+  role: PROFILE.roleBadge,
+  location: PROFILE.location,
+  status: PROFILE.status,
+  bio: PROFILE.bioParagraphs,
+  skills: PROFILE.skills.map((s) => ({
+    code: s.code,
+    label: s.label,
+    level: s.level
+  })),
+  socials: PROFILE.socials.map((s) => ({
+    label: s.label,
+    handle: s.handle,
+    href: s.href
+  })),
+  journalUrl: withBase("journal/"),
+  homeUrl: withBase("")
+};
+---
+
+<div
+  class="term-backdrop"
+  id="term-backdrop"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="term-title"
+  data-payload={JSON.stringify(termPayload)}
+>
+  <div class="px-win px-win-bright term-window">
+    <div class="px-titlebar">
+      <div class="px-titlebar-left" id="term-title">
+        <PixelIcon name="terminal" size={14} />
+        <span>TERMINAL // {PROFILE.handle}@MEMORY</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <span style="color:var(--px-muted);font-size:var(--fs-ui-sm);">[ESC]</span>
+        <button type="button" class="term-close-btn" id="term-close" aria-label="Close terminal">
+          <PixelIcon name="close" size={10} />
+        </button>
+      </div>
+    </div>
+    <div class="term-output" id="term-output" aria-live="polite"></div>
+    <form class="term-input-row" id="term-form" autocomplete="off">
+      <span aria-hidden="true">&gt;_</span>
+      <input
+        type="text"
+        id="term-input"
+        aria-label="Terminal command input"
+        placeholder="type 'help' and hit enter..."
+        spellcheck="false"
+      />
+    </form>
+  </div>
+</div>
+
+<script>
+  const backdrop = document.getElementById("term-backdrop");
+  const output = document.getElementById("term-output");
+  const form = document.getElementById("term-form");
+  const input = document.getElementById("term-input") as HTMLInputElement | null;
+  const closeBtn = document.getElementById("term-close");
+
+  if (backdrop && output && form && input) {
+    const data = JSON.parse(backdrop.dataset.payload || "{}");
+    const history: string[] = [];
+    let histPos = 0;
+    let welcomed = false;
+
+    const print = (text: string, cls = "") => {
+      const line = document.createElement("div");
+      if (cls) line.className = cls;
+      line.textContent = text;
+      output.appendChild(line);
+      output.scrollTop = output.scrollHeight;
+    };
+
+    const bar = (lvl: number) => "[" + "#".repeat(lvl) + "-".repeat(Math.max(0, 10 - lvl)) + "]";
+
+    const welcome = () => {
+      if (welcomed) return;
+      welcomed = true;
+      print(`${data.brand} SHELL // MONO-PIX KERNEL 1.0`, "t-bright");
+      print("Type 'help' to list commands. Press ESC or ` to close.", "t-muted");
+      print("------------------------------------------------", "t-muted");
+    };
+
+    const openTerm = () => {
+      backdrop.classList.add("open");
+      welcome();
+      window.setTimeout(() => input.focus(), 20);
+      window.dispatchEvent(new CustomEvent("px:sfx", { detail: "open" }));
+      window.dispatchEvent(new CustomEvent("px:unlock", { detail: { id: "root", xp: 100 } }));
+    };
+
+    const closeTerm = () => {
+      backdrop.classList.remove("open");
+      window.dispatchEvent(new CustomEvent("px:sfx", { detail: "close" }));
+    };
+
+    const jumpTo = (hash: string) => {
+      closeTerm();
+      const target = document.querySelector(hash);
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth" });
+      } else {
+        window.location.href = `${data.homeUrl}${hash}`;
+      }
+    };
+
+    const run = (raw: string) => {
+      const cmd = raw.trim();
+      print(`> ${cmd}`, "t-cmd");
+      if (!cmd) return;
+      history.push(cmd);
+      histPos = history.length;
+
+      const low = cmd.toLowerCase();
+      switch (low) {
+        case "help":
+          print("AVAILABLE COMMANDS:", "t-bright");
+          print("  whoami       - player identity & status");
+          print("  cat dossier  - read profile bio");
+          print("  skills       - view segmented skill bars");
+          print("  ls           - list portfolio sectors");
+          print("  projects     - jump to inventory");
+          print("  journal      - open field archive");
+          print("  contact      - print comms channels");
+          print("  play         - focus pixel overworld");
+          print("  crt          - toggle CRT scanlines");
+          print("  sfx          - toggle 8-bit sound effects");
+          print("  matrix       - pulse monochrome signal");
+          print("  date / uname - system telemetry");
+          print("  clear / exit - clear screen or quit");
+          break;
+        case "whoami":
+          print(`${data.handle} // ${data.role}`, "t-bright");
+          print(`LOC: ${data.location} | STATUS: ${data.status}`);
+          break;
+        case "cat dossier":
+        case "dossier":
+        case "about":
+          (data.bio || []).forEach((p: string) => print(p));
+          break;
+        case "skills":
+        case "stats":
+          print("SKILL MATRIX:", "t-bright");
+          (data.skills || []).forEach((s: { code: string; label: string; level: number }) => {
+            print(`  ${s.code.padEnd(4)} ${bar(s.level)} ${s.level}/10  ${s.label}`);
+          });
+          break;
+        case "ls":
+          print("SECTOR_00/  world.rom    dossier.txt    inventory/", "t-bright");
+          print("            journal/     comms.cfg      secret.???");
+          break;
+        case "projects":
+        case "inventory":
+        case "cd inventory":
+          print("Navigating to INVENTORY...");
+          jumpTo("#projects");
+          break;
+        case "journal":
+        case "logs":
+        case "cd journal":
+          print("Opening FIELD ARCHIVE...");
+          window.location.href = data.journalUrl;
+          break;
+        case "contact":
+        case "comms":
+          print("OPEN CHANNELS:", "t-bright");
+          (data.socials || []).forEach((s: { label: string; handle: string }) => {
+            print(`  ${s.label.padEnd(10)} -> ${s.handle}`);
+          });
+          break;
+        case "play":
+        case "world":
+          closeTerm();
+          window.scrollTo({ top: 0, behavior: "smooth" });
+          (document.getElementById("pixel-world") as HTMLCanvasElement | null)?.focus();
+          break;
+        case "crt":
+          window.dispatchEvent(new CustomEvent("px:toggle-crt"));
+          print("CRT scanline state toggled.", "t-bright");
+          break;
+        case "sfx":
+          window.dispatchEvent(new CustomEvent("px:toggle-sfx"));
+          print("8-bit audio synth toggled.", "t-bright");
+          break;
+        case "date":
+          print(new Date().toString(), "t-muted");
+          break;
+        case "uname":
+        case "uname -a":
+          print("MEMORY_OS 1.0.0 mono-pix x86_64 retro-web-kernel", "t-muted");
+          break;
+        case "matrix":
+        case "hack":
+        case "cat secret.???":
+        case "konami":
+          document.body.classList.toggle("signal-pulse");
+          print("ACCESS GRANTED // SIGNAL PULSE OVERRIDE ENGAGED.", "t-bright");
+          print("Run 'matrix' again to stabilize display.", "t-muted");
+          window.dispatchEvent(new CustomEvent("px:unlock", { detail: { id: "glitch", xp: 250 } }));
+          break;
+        case "sudo rm -rf /":
+        case "sudo":
+          print("NICE TRY. PERMISSION DENIED — READ-ONLY ROM.", "t-bright");
+          window.dispatchEvent(new CustomEvent("px:unlock", { detail: { id: "glitch", xp: 250 } }));
+          break;
+        case "clear":
+        case "cls":
+          output.innerHTML = "";
+          break;
+        case "exit":
+        case "quit":
+          closeTerm();
+          break;
+        default:
+          print(`command not found: ${cmd}. Try 'help'.`, "t-muted");
+      }
+    };
+
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      run(input.value);
+      input.value = "";
+      window.dispatchEvent(new CustomEvent("px:sfx", { detail: "blip" }));
+    });
+
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowUp" && histPos > 0) {
+        e.preventDefault();
+        histPos--;
+        input.value = history[histPos] || "";
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        histPos = Math.min(history.length, histPos + 1);
+        input.value = history[histPos] || "";
+      }
+    });
+
+    closeBtn?.addEventListener("click", closeTerm);
+    backdrop.addEventListener("click", (e) => {
+      if (e.target === backdrop) closeTerm();
+    });
+
+    window.addEventListener("px:open-term", openTerm);
+    window.addEventListener("keydown", (e) => {
+      const target = e.target as HTMLElement | null;
+      const typing = target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
+      if (e.key === "Escape" && backdrop.classList.contains("open")) {
+        closeTerm();
+      } else if (e.key === "`" && !typing) {
+        e.preventDefault();
+        backdrop.classList.contains("open") ? closeTerm() : openTerm();
+      }
+    });
+  }
+</script>

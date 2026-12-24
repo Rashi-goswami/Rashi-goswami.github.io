@@ -1,0 +1,62 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import PixelIcon from "../../components/PixelIcon.astro";
+import { withBase } from "../../lib/url";
+import { getCollection, render } from "astro:content";
+
+export async function getStaticPaths() {
+  const entries = await getCollection("projects");
+  return entries.map((entry) => ({
+    params: { slug: entry.id },
+    props: { entry }
+  }));
+}
+
+const { entry } = Astro.props;
+const { Content } = await render(entry);
+---
+
+<BaseLayout title={`${entry.data.title} // MEMORY_`} description={entry.data.description}>
+  <article class="article-wrap">
+    <a class="px-btn sm" href={withBase("#projects")} style="margin-bottom:20px;">
+      &lt; BACK TO INVENTORY
+    </a>
+
+    <div class="px-win">
+      <div class="px-titlebar">
+        <div class="px-titlebar-left">
+          <PixelIcon name="chip" size={12} />
+          <span>PROJECT_FILE // {entry.data.status.toUpperCase()}</span>
+        </div>
+        <div class="px-win-dots" aria-hidden="true"><span></span><span class="filled"></span></div>
+      </div>
+
+      <div class="px-win-body">
+        <header class="article-head">
+          <p class="eyebrow"><span class="eyebrow-tag">ITEM</span> {entry.data.category ?? "PROJECT"}</p>
+          <h1>{entry.data.title}</h1>
+          <p class="article-deck">{entry.data.description}</p>
+          <div class="tag-row">
+            {entry.data.stack.map((t) => <span>{t}</span>)}
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;padding-top:10px;border-top:2px dashed var(--px-line-dim);">
+            {entry.data.repo && (
+              <a class="px-btn sm primary" href={entry.data.repo} target="_blank" rel="noreferrer">
+                <PixelIcon name="github" size={12} /> OPEN REPO &#8599;
+              </a>
+            )}
+            {entry.data.demo && (
+              <a class="px-btn sm" href={entry.data.demo} target="_blank" rel="noreferrer">
+                <PixelIcon name="globe" size={12} /> LIVE DEMO &#8599;
+              </a>
+            )}
+          </div>
+        </header>
+
+        <div class="prose">
+          <Content />
+        </div>
+      </div>
+    </div>
+  </article>
+</BaseLayout>

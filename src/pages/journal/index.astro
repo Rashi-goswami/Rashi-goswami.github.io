@@ -1,0 +1,118 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import PixelIcon from "../../components/PixelIcon.astro";
+import { withBase, formatIST } from "../../lib/url";
+import { getCollection } from "astro:content";
+
+const groups = [
+  { key: "writeups", label: "WRITEUPS" },
+  { key: "notes", label: "FIELD NOTES" },
+  { key: "sidequests", label: "SIDE QUESTS" }
+] as const;
+
+const all = (
+  await Promise.all(
+    groups.map(async (g) =>
+      (await getCollection(g.key)).map((entry) => ({
+        ...entry,
+        kind: g.label
+      }))
+    )
+  )
+)
+  .flat()
+  .sort((a, b) => b.data.published.valueOf() - a.data.published.valueOf());
+---
+
+<BaseLayout title="FIELD LOGS // MEMORY_" activeNav="journal">
+  <section class="page-head">
+    <p class="eyebrow"><span class="eyebrow-tag">04</span> ARCHIVE // CHRONOLOGICAL LOG</p>
+    <h1>THE JOURNAL<span class="blink">_</span></h1>
+    <p>Writeups, field notes, and side quests. Every entry is a save point.</p>
+  </section>
+
+  <div class="filter-bar" id="log-filters" role="tablist" aria-label="Filter journal entries">
+    <button type="button" class="filter-tab active" data-type="all" role="tab" aria-selected="true">
+      [ALL ({all.length})]
+    </button>
+    {groups.map((g) => {
+      const count = all.filter((e) => e.collection === g.key).length;
+      return (
+        <button type="button" class="filter-tab" data-type={g.key} role="tab" aria-selected="false">
+          [{g.label} ({count})]
+        </button>
+      );
+    })}
+  </div>
+
+  <div class="log-list" id="log-list">
+    {all.map((entry) => (
+      <article class="log-entry" data-collection={entry.collection}>
+        <div class="log-date">
+          <time datetime={entry.data.published.toISOString()}>
+            {formatIST(entry.data.published)}
+          </time>
+          {entry.data.updated && (
+            <small>UPD: {formatIST(entry.data.updated)}</small>
+          )}
+        </div>
+        <div class="log-content">
+          <p class="eyebrow">
+            <span class="eyebrow-tag">{entry.kind}</span>
+            {entry.data.category && ` ${entry.data.category}`}
+          </p>
+          <h2>
+            <a href={withBase(`${entry.collection}/${entry.id}/`)}>
+              {entry.data.title} &#8599;
+            </a>
+          </h2>
+          <p>{entry.data.description}</p>
+          <div class="tag-row" style="margin-bottom:0;">
+            {entry.data.tags.map((t) => <span>{t}</span>)}
+          </div>
+        </div>
+      </article>
+    ))}
+
+    <div class="empty-state" id="log-empty" hidden>
+      <PixelIcon name="folder" size={16} />
+      <p>NO ENTRIES FOUND IN THIS SLOT. ADD MARKDOWN FILES TO <code>content/</code>.</p>
+    </div>
+  </div>
+</BaseLayout>
+
+<script>
+  const filterBtns = document.querySelectorAll<HTMLButtonElement>("#log-filters [data-type]");
+  const entries = document.querySelectorAll<HTMLElement>("#log-list .log-entry");
+  const emptyEl = document.getElementById("log-empty");
+
+  const applyFilter = (type: string) => {
+    const normalized = ["all", "writeups", "notes", "sidequests"].includes(type) ? type : "all";
+    filterBtns.forEach((b) => {
+      const active = b.dataset.type === normalized;
+      b.classList.toggle("active", active);
+      b.setAttribute("aria-selected", String(active));
+    });
+    let shown = 0;
+    entries.forEach((e) => {
+      const show = normalized === "all" || e.dataset.collection === normalized;
+      e.classList.toggle("hidden", !show);
+      if (show) shown++;
+    });
+    if (emptyEl) emptyEl.hidden = shown > 0;
+  };
+
+  const initial = new URLSearchParams(window.location.search).get("type") || "all";
+  applyFilter(initial);
+
+  filterBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const type = btn.dataset.type || "all";
+      const url = new URL(window.location.href);
+      if (type === "all") url.searchParams.delete("type");
+      else url.searchParams.set("type", type);
+      window.history.replaceState({}, "", url);
+      applyFilter(type);
+    });
+  });
+</script>

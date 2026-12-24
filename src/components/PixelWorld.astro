@@ -1,0 +1,669 @@
+---
+import PixelIcon from "./PixelIcon.astro";
+import { withBase } from "../lib/url";
+
+const worldCfg = {
+  journalUrl: withBase("journal/")
+};
+---
+
+<div class="px-win px-win-bright world-cabinet" aria-label="Interactive monochrome pixel-art game world">
+  <div class="px-titlebar">
+    <div class="px-titlebar-left">
+      <PixelIcon name="gamepad" size={14} />
+      <span>SECTOR_00 // THE QUIET MAINFRAME</span>
+    </div>
+    <div class="px-win-dots" aria-hidden="true">
+      <span></span>
+      <span></span>
+      <span class="filled"></span>
+    </div>
+  </div>
+
+  <div class="world-hud-top">
+    <span id="world-zone">ZONE: OUTER_YARD</span>
+    <span id="world-chips">CHIPS: 0/1</span>
+    <span id="world-coords">X:072 Y:194</span>
+  </div>
+
+  <div class="world-canvas-wrap">
+    <canvas
+      id="pixel-world"
+      width="480"
+      height="270"
+      tabindex="0"
+      data-cfg={JSON.stringify(worldCfg)}
+      aria-label="Playable pixel-art landscape. Use WASD or Arrow keys to move, E or Space to interact, or click inside the scene."
+    ></canvas>
+    <div class="world-prompt-pill" id="world-prompt" hidden>[E] INSPECT</div>
+  </div>
+
+  <div class="rpg-dialog" aria-live="polite">
+    <div>
+      <span class="rpg-dialog-speaker" id="dlg-speaker">// SYSTEM_HINT</span>
+      <p class="rpg-dialog-text" id="dlg-text">Walk to a terminal, vault, tower, or relay — or click anywhere to move.</p>
+    </div>
+    <button type="button" class="px-btn sm primary" id="dlg-action" hidden>OPEN &gt;</button>
+  </div>
+
+  <div class="world-controls">
+    <div class="world-nav-btns">
+      <button type="button" class="px-btn sm" data-warp="about">[01] DOSSIER</button>
+      <button type="button" class="px-btn sm" data-warp="projects">[02] LOOT</button>
+      <button type="button" class="px-btn sm" data-warp="journal">[03] LOGS</button>
+      <button type="button" class="px-btn sm" data-warp="contact">[04] COMMS</button>
+    </div>
+    <span class="world-key-hints">MOVE: WASD/ARROWS · ACT: E/SPACE</span>
+  </div>
+
+  <div class="touch-pad" aria-label="Touch movement controls">
+    <div class="dpad-grid">
+      <button type="button" class="dpad-up" data-dir="up" aria-label="Move up">&#9650;</button>
+      <button type="button" class="dpad-left" data-dir="left" aria-label="Move left">&#9664;</button>
+      <button type="button" class="dpad-down" data-dir="down" aria-label="Move down">&#9660;</button>
+      <button type="button" class="dpad-right" data-dir="right" aria-label="Move right">&#9654;</button>
+    </div>
+    <button type="button" class="action-btn" id="touch-act">[E] ACT</button>
+  </div>
+</div>
+
+<script>
+  const canvas = document.getElementById("pixel-world") as HTMLCanvasElement | null;
+  if (canvas) {
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      ctx.imageSmoothingEnabled = false;
+      const cfg = JSON.parse(canvas.dataset.cfg || "{}");
+      const W = 480;
+      const H = 270;
+
+      const zoneEl = document.getElementById("world-zone");
+      const chipsEl = document.getElementById("world-chips");
+      const coordsEl = document.getElementById("world-coords");
+      const promptEl = document.getElementById("world-prompt");
+      const speakerEl = document.getElementById("dlg-speaker");
+      const textEl = document.getElementById("dlg-text");
+      const actionBtn = document.getElementById("dlg-action") as HTMLButtonElement | null;
+
+      // Player state
+      const player = {
+        x: 68,
+        y: 204,
+        dir: 1, // 1 right, -1 left
+        moving: false,
+        frame: 0,
+        targetX: null as number | null,
+        targetY: null as number | null,
+        movedOnce: false
+      };
+
+      // Hidden collectible data chip
+      let chipCollected = localStorage.getItem("px_chip_01") === "1";
+      const chip = { x: 42, y: 176 };
+      if (chipCollected && chipsEl) chipsEl.textContent = "CHIPS: 1/1";
+
+      // Interactive world stations
+      const nodes = [
+        {
+          id: "about",
+          label: "TERM_01",
+          zone: "CRT_KIOSK",
+          x: 132,
+          y: 200,
+          speaker: "// TERM_01 [DOSSIER]",
+          line: "Player profile & skill matrix mounted here. Open dossier?",
+          btn: "READ >",
+          type: "section"
+        },
+        {
+          id: "projects",
+          label: "VAULT_02",
+          zone: "LOOT_VAULT",
+          x: 238,
+          y: 200,
+          speaker: "// VAULT_02 [INVENTORY]",
+          line: "Encrypted project cartridges detected inside. Inspect loot?",
+          btn: "LOOT >",
+          type: "section"
+        },
+        {
+          id: "journal",
+          label: "KEEP_03",
+          zone: "ARCHIVE_KEEP",
+          x: 338,
+          y: 196,
+          speaker: "// KEEP_03 [ARCHIVE]",
+          line: "Writeups, field notes, and side-quest logs stored on disk.",
+          btn: "ENTER >",
+          type: "journal"
+        },
+        {
+          id: "contact",
+          label: "RELAY_04",
+          zone: "SIGNAL_TOWER",
+          x: 426,
+          y: 200,
+          speaker: "// RELAY_04 [COMMS]",
+          line: "Carrier wave active. Open communication channels?",
+          btn: "PING >",
+          type: "section"
+        }
+      ];
+
+      type Particle = { x: number; y: number; vx: number; vy: number; life: number; size: number };
+      const particles: Particle[] = [];
+      const rain = Array.from({ length: 34 }, (_, i) => ({
+        x: (i * 41 + 17) % W,
+        y: (i * 29 + 5) % 190,
+        speed: 0.25 + (i % 3) * 0.14
+      }));
+      const stars = Array.from({ length: 48 }, (_, i) => ({
+        x: (i * 97 + 23) % W,
+        y: (i * 43 + 9) % 112,
+        big: i % 7 === 0,
+        phase: i * 11
+      }));
+
+      // Typewriter state
+      let typeTimer: number | null = null;
+      let activeNode: (typeof nodes)[number] | null = null;
+      let lastNodeId = "";
+
+      const setDialog = (speaker: string, message: string, node: (typeof nodes)[number] | null = null) => {
+        if (speakerEl) speakerEl.textContent = speaker;
+        if (typeTimer) clearInterval(typeTimer);
+        if (textEl) {
+          textEl.textContent = "";
+          let i = 0;
+          typeTimer = window.setInterval(() => {
+            if (!textEl) return;
+            i += 2;
+            textEl.textContent = message.slice(0, i);
+            if (i >= message.length && typeTimer) {
+              clearInterval(typeTimer);
+              typeTimer = null;
+            }
+          }, 18);
+        }
+        if (actionBtn) {
+          if (node) {
+            actionBtn.hidden = false;
+            actionBtn.textContent = node.btn;
+          } else {
+            actionBtn.hidden = true;
+          }
+        }
+      };
+
+      const activateNode = (node: (typeof nodes)[number]) => {
+        window.dispatchEvent(new CustomEvent("px:sfx", { detail: "open" }));
+        if (node.type === "journal") {
+          window.location.href = cfg.journalUrl;
+        } else {
+          document.getElementById(node.id)?.scrollIntoView({ behavior: "smooth" });
+        }
+      };
+
+      actionBtn?.addEventListener("click", () => {
+        if (activeNode) activateNode(activeNode);
+      });
+
+      const rect = (x: number, y: number, w: number, h: number, color: string) => {
+        ctx.fillStyle = color;
+        ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+      };
+
+      // Dither fill band
+      const ditherBand = (y0: number, h: number, col: string, step: number) => {
+        ctx.fillStyle = col;
+        for (let y = y0; y < y0 + h; y += step) {
+          const offset = (Math.floor((y - y0) / step) % 2) * step;
+          for (let x = offset; x < W; x += step * 2) {
+            ctx.fillRect(x, y, Math.max(1, step - 1), Math.max(1, step - 1));
+          }
+        }
+      };
+
+      const drawSkyline = (t: number) => {
+        // Far brutalist mainframe towers
+        const far = [
+          [0, 118, 42], [38, 92, 34], [74, 126, 28], [108, 84, 38], [150, 112, 46],
+          [202, 98, 28], [234, 120, 40], [282, 76, 36], [326, 108, 44], [378, 88, 30], [414, 114, 66]
+        ];
+        far.forEach(([x, y, w], idx) => {
+          rect(x, y, w, 190 - y, "#141414");
+          rect(x, y, w, 2, "#242424");
+          // Tiny blinking server LEDs
+          for (let wy = y + 8; wy < 176; wy += 10) {
+            for (let wx = x + 5; wx < x + w - 5; wx += 8) {
+              const lit = ((wx * 7 + wy * 13 + idx * 5) % 11 === 0) ||
+                          (((wx + wy + Math.floor(t / 35)) % 29 === 0));
+              if (lit) rect(wx, wy, 2, 2, "#595959");
+              else if ((wx + wy) % 4 === 0) rect(wx, wy, 2, 2, "#1f1f1f");
+            }
+          }
+        });
+
+        // Midground ridge + ruin arch
+        rect(0, 152, 120, 42, "#1f1f1f");
+        rect(120, 162, 165, 32, "#1b1b1b");
+        rect(285, 146, 195, 48, "#1e1e1e");
+        rect(0, 152, 120, 1, "#303030");
+        rect(285, 146, 195, 1, "#303030");
+
+        // Dead pixel trees
+        const drawTree = (tx: number, ty: number) => {
+          rect(tx + 5, ty, 3, 24, "#2f2f2f");
+          rect(tx, ty + 6, 5, 2, "#2f2f2f");
+          rect(tx, ty + 3, 2, 4, "#2f2f2f");
+          rect(tx + 8, ty + 9, 6, 2, "#2f2f2f");
+          rect(tx + 12, ty + 5, 2, 5, "#2f2f2f");
+          rect(tx + 3, ty - 4, 7, 6, "#3a3a3a");
+          rect(tx + 5, ty - 6, 3, 2, "#525252");
+        };
+        drawTree(14, 162);
+        drawTree(76, 168);
+        drawTree(182, 170);
+        drawTree(458, 166);
+      };
+
+      const drawStations = (t: number) => {
+        const pulse = Math.floor(t / 22) % 2;
+
+        // 1. TERM_01: CRT Kiosk
+        const t1x = 120;
+        rect(t1x, 164, 24, 28, "#303030");
+        rect(t1x + 2, 166, 20, 24, "#141414");
+        rect(t1x + 4, 169, 16, 11, "#d9d9d9");
+        rect(t1x + 6, 171, 12, 7, "#0b0b0b");
+        rect(t1x + 7, 173, pulse ? 6 : 9, 1, "#ffffff");
+        rect(t1x + 7, 176, 4, 1, "#8c8c8c");
+        rect(t1x + 4, 183, 16, 3, "#595959");
+        // Base cable
+        rect(t1x - 10, 189, 10, 2, "#454545");
+
+        // Streetlamp next to TERM_01 with dither light cone
+        rect(96, 128, 3, 64, "#6e6e6e");
+        rect(96, 128, 12, 3, "#6e6e6e");
+        rect(105, 131, 4, 3, pulse ? "#ffffff" : "#bdbdbd");
+        ctx.fillStyle = "rgba(255,255,255,0.06)";
+        ctx.beginPath();
+        ctx.moveTo(107, 134);
+        ctx.lineTo(86, 198);
+        ctx.lineTo(128, 198);
+        ctx.closePath();
+        ctx.fill();
+
+        // 2. VAULT_02: Locked Cyber Loot Vault
+        const vx = 222;
+        rect(vx, 172, 32, 22, "#595959");
+        rect(vx + 2, 174, 28, 18, "#1c1c1c");
+        rect(vx, 170, 32, 4, "#9e9e9e");
+        rect(vx + 13, 178, 6, 8, "#ffffff");
+        rect(vx + 15, 180, 2, 4, "#000000");
+        rect(vx + 5, 177, 4, 2, "#6e6e6e");
+        rect(vx + 23, 177, 4, 2, "#6e6e6e");
+
+        // 3. KEEP_03: Ruined Archive Tower
+        const kx = 312;
+        rect(kx, 104, 52, 88, "#1c1c1c");
+        rect(kx, 104, 52, 3, "#8a8a8a");
+        // Battlements
+        for (let bx = kx; bx < kx + 52; bx += 12) {
+          rect(bx, 96, 7, 8, "#6e6e6e");
+        }
+        // Spire & blinking beacon
+        rect(kx + 24, 72, 3, 24, "#8a8a8a");
+        rect(kx + 23, 68, 5, 4, pulse ? "#ffffff" : "#4a4a4a");
+        // Glowing arched doorway
+        rect(kx + 18, 162, 16, 30, "#000000");
+        rect(kx + 16, 160, 20, 2, "#9e9e9e");
+        rect(kx + 20, 164, 12, 26, "#111111");
+        rect(kx + 21, 168, 10, 2, "#737373");
+        // Tower windows
+        rect(kx + 10, 120, 7, 11, "#000000");
+        rect(kx + 11, 122, 5, 7, "#bdbdbd");
+        rect(kx + 35, 120, 7, 11, "#000000");
+        rect(kx + 36, 122, 5, 7, "#595959");
+        rect(kx + 22, 138, 8, 12, "#000000");
+        rect(kx + 23, 140, 6, 8, "#8c8c8c");
+
+        // 4. RELAY_04: Signal Tower
+        const rx = 418;
+        rect(rx + 6, 124, 4, 68, "#737373");
+        rect(rx + 2, 142, 12, 2, "#595959");
+        rect(rx, 160, 16, 2, "#595959");
+        rect(rx + 4, 118, 8, 8, "#bdbdbd");
+        rect(rx + 12, 112, 6, 12, "#e0e0e0");
+        // Signal rings
+        if (Math.floor(t / 14) % 3 >= 0) rect(rx + 22, 114, 2, 8, "#ffffff");
+        if (Math.floor(t / 14) % 3 >= 1) rect(rx + 26, 110, 2, 16, "#a6a6a6");
+        if (Math.floor(t / 14) % 3 >= 2) rect(rx + 30, 106, 2, 24, "#595959");
+
+        // Floating [!] / label markers over stations
+        nodes.forEach((n) => {
+          const near = Math.hypot(player.x - n.x, player.y - n.y) < 38;
+          const bobY = Math.sin(t / 12 + n.x) * 2;
+          const topY = n.id === "journal" ? 56 : 148;
+          if (near) {
+            rect(n.x - 16, topY + bobY - 12, 32, 12, "#ffffff");
+            ctx.fillStyle = "#000000";
+            ctx.font = "bold 8px monospace";
+            ctx.textAlign = "center";
+            ctx.fillText("[ E ]", n.x, topY + bobY - 3);
+          } else {
+            ctx.fillStyle = "#a6a6a6";
+            ctx.font = "7px monospace";
+            ctx.textAlign = "center";
+            ctx.fillText(n.label, n.x, topY + bobY);
+          }
+        });
+      };
+
+      const drawChip = (t: number) => {
+        if (chipCollected) return;
+        const bob = Math.sin(t / 10) * 3;
+        const cx = chip.x;
+        const cy = chip.y + bob;
+        // Glow square
+        rect(cx - 5, cy - 5, 10, 10, "rgba(255,255,255,0.22)");
+        rect(cx - 3, cy - 3, 6, 6, "#ffffff");
+        rect(cx - 1, cy - 1, 2, 2, "#000000");
+        // Tiny pins
+        rect(cx - 4, cy - 1, 1, 2, "#bdbdbd");
+        rect(cx + 3, cy - 1, 1, 2, "#bdbdbd");
+        rect(cx - 1, cy - 4, 2, 1, "#bdbdbd");
+        rect(cx - 1, cy + 3, 2, 1, "#bdbdbd");
+      };
+
+      const drawPlayer = (t: number) => {
+        const px = Math.round(player.x);
+        const py = Math.round(player.y);
+        const walkPhase = player.moving ? Math.floor(player.frame / 7) % 2 : 0;
+        const bob = player.moving ? walkPhase : (Math.floor(t / 28) % 2);
+        const d = player.dir;
+
+        // Ground shadow
+        rect(px - 7, py + 1, 14, 3, "#000000");
+
+        // Flowing scarf tail
+        const sway = player.moving ? (walkPhase ? 3 : 1) : (Math.floor(t / 20) % 2);
+        rect(px - d * (6 + sway), py - 14 + bob, 6, 2, "#9e9e9e");
+        rect(px - d * (9 + sway), py - 13 + bob, 4, 2, "#6e6e6e");
+
+        // Legs
+        if (player.moving) {
+          rect(px - 4 + (walkPhase ? -2 : 2), py - 6, 3, 6, "#bdbdbd");
+          rect(px + 1 + (walkPhase ? 2 : -2), py - 6, 3, 6, "#e0e0e0");
+        } else {
+          rect(px - 4, py - 6, 3, 6, "#bdbdbd");
+          rect(px + 1, py - 6, 3, 6, "#e0e0e0");
+        }
+
+        // Cloak / torso
+        rect(px - 6, py - 15 + bob, 12, 10, "#404040");
+        rect(px - 5, py - 15 + bob, 10, 9, "#737373");
+        rect(px - 4, py - 13 + bob, 8, 2, "#e0e0e0"); // scarf wrap
+
+        // Hood
+        rect(px - 5, py - 24 + bob, 10, 9, "#d4d4d4");
+        rect(px - 4, py - 25 + bob, 8, 2, "#ffffff");
+        // Dark face cavity
+        rect(px + (d > 0 ? -2 : -4), py - 22 + bob, 6, 6, "#0d0d0d");
+        // Glowing white pixel eye visor
+        rect(px + (d > 0 ? 1 : -3), py - 20 + bob, 2, 2, "#ffffff");
+      };
+
+      const spawnBurst = (x: number, y: number, count: number) => {
+        for (let i = 0; i < count; i++) {
+          const ang = (Math.PI * 2 * i) / count;
+          particles.push({
+            x,
+            y,
+            vx: Math.cos(ang) * (0.8 + Math.random() * 1.4),
+            vy: Math.sin(ang) * (0.8 + Math.random() * 1.4) - 0.5,
+            life: 24 + Math.random() * 14,
+            size: Math.random() > 0.5 ? 2 : 1
+          });
+        }
+      };
+
+      const keys = new Set<string>();
+      const touchDirs = new Set<string>();
+
+      const interact = () => {
+        if (activeNode) activateNode(activeNode);
+      };
+
+      window.addEventListener("keydown", (e) => {
+        const target = e.target as HTMLElement | null;
+        if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
+        const termOpen = document.getElementById("term-backdrop")?.classList.contains("open");
+        if (termOpen) return;
+
+        const k = e.key.toLowerCase();
+        if (["arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) {
+          if (document.activeElement === canvas) e.preventDefault();
+        }
+        if (k === "e" || k === " " || k === "enter") {
+          if (activeNode && (document.activeElement === canvas || k === "e")) {
+            e.preventDefault();
+            interact();
+          }
+          return;
+        }
+        keys.add(k);
+        if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) {
+          player.targetX = null;
+          player.targetY = null;
+        }
+      });
+
+      window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
+
+      canvas.addEventListener("pointerdown", (e) => {
+        canvas.focus();
+        const r = canvas.getBoundingClientRect();
+        const tx = ((e.clientX - r.left) / r.width) * W;
+        const ty = ((e.clientY - r.top) / r.height) * H;
+        // Click directly on a nearby node to walk + open
+        player.targetX = Math.max(14, Math.min(W - 14, tx));
+        player.targetY = Math.max(188, Math.min(252, ty));
+        spawnBurst(player.targetX, player.targetY, 5);
+        window.dispatchEvent(new CustomEvent("px:sfx", { detail: "blip" }));
+      });
+
+      // Touch D-pad bindings
+      document.querySelectorAll<HTMLButtonElement>("[data-dir]").forEach((btn) => {
+        const dir = btn.dataset.dir || "";
+        const start = (e: Event) => {
+          e.preventDefault();
+          touchDirs.add(dir);
+          player.targetX = null;
+          player.targetY = null;
+        };
+        const end = () => touchDirs.delete(dir);
+        btn.addEventListener("pointerdown", start);
+        btn.addEventListener("pointerup", end);
+        btn.addEventListener("pointerleave", end);
+        btn.addEventListener("pointercancel", end);
+      });
+      document.getElementById("touch-act")?.addEventListener("click", interact);
+
+      // Quick warp buttons
+      document.querySelectorAll<HTMLButtonElement>("[data-warp]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const id = btn.dataset.warp || "";
+          const found = nodes.find((n) => n.id === id);
+          if (found) {
+            player.targetX = found.x;
+            player.targetY = found.y + 8;
+            setDialog(found.speaker, found.line, found);
+            activeNode = found;
+          }
+          if (id === "journal") {
+            window.location.href = cfg.journalUrl;
+          } else {
+            document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
+          }
+        });
+      });
+
+      let tickCount = 0;
+      const loop = () => {
+        tickCount++;
+        let dx = 0;
+        let dy = 0;
+        if (keys.has("arrowleft") || keys.has("a") || touchDirs.has("left")) dx -= 1;
+        if (keys.has("arrowright") || keys.has("d") || touchDirs.has("right")) dx += 1;
+        if (keys.has("arrowup") || keys.has("w") || touchDirs.has("up")) dy -= 1;
+        if (keys.has("arrowdown") || keys.has("s") || touchDirs.has("down")) dy += 1;
+
+        if (dx === 0 && dy === 0 && player.targetX !== null && player.targetY !== null) {
+          const vx = player.targetX - player.x;
+          const vy = player.targetY - player.y;
+          const dist = Math.hypot(vx, vy);
+          if (dist > 3) {
+            dx = vx / dist;
+            dy = vy / dist;
+          } else {
+            player.targetX = null;
+            player.targetY = null;
+          }
+        }
+
+        player.moving = Math.abs(dx) > 0.05 || Math.abs(dy) > 0.05;
+        if (player.moving) {
+          const speedX = 1.9;
+          const speedY = 1.2;
+          player.x = Math.max(14, Math.min(W - 14, player.x + dx * speedX));
+          player.y = Math.max(188, Math.min(252, player.y + dy * speedY));
+          if (Math.abs(dx) > 0.05) player.dir = dx >= 0 ? 1 : -1;
+          player.frame++;
+          if (tickCount % 9 === 0) {
+            particles.push({ x: player.x - player.dir * 3, y: player.y, vx: -player.dir * 0.25, vy: -0.25, life: 14, size: 2 });
+          }
+          if (!player.movedOnce) {
+            player.movedOnce = true;
+            window.dispatchEvent(new CustomEvent("px:unlock", { detail: { id: "explorer", xp: 75 } }));
+          }
+        }
+
+        // Collect hidden data chip
+        if (!chipCollected && Math.hypot(player.x - chip.x, player.y - chip.y) < 32) {
+          chipCollected = true;
+          localStorage.setItem("px_chip_01", "1");
+          if (chipsEl) chipsEl.textContent = "CHIPS: 1/1";
+          spawnBurst(chip.x, chip.y, 16);
+          setDialog("// SECRET_FOUND", "Hidden DATA_CHIP recovered from the ruins. +150 XP awarded.", null);
+          window.dispatchEvent(new CustomEvent("px:unlock", { detail: { id: "chip", xp: 150 } }));
+        }
+
+        // Check nearby interactive node
+        let near: (typeof nodes)[number] | null = null;
+        for (const n of nodes) {
+          if (Math.hypot(player.x - n.x, player.y - n.y) < 38) {
+            near = n;
+            break;
+          }
+        }
+        activeNode = near;
+        if (promptEl) promptEl.hidden = !near;
+        if (zoneEl) zoneEl.textContent = `ZONE: ${near ? near.zone : "OUTER_YARD"}`;
+        if (near && near.id !== lastNodeId) {
+          lastNodeId = near.id;
+          setDialog(near.speaker, near.line, near);
+        } else if (!near && lastNodeId) {
+          lastNodeId = "";
+          if (actionBtn) actionBtn.hidden = true;
+        }
+
+        if (coordsEl) {
+          coordsEl.textContent = `X:${String(Math.round(player.x)).padStart(3, "0")} Y:${String(Math.round(player.y)).padStart(3, "0")}`;
+        }
+
+        // ==== RENDER FRAME ====
+        rect(0, 0, W, H, "#050505");
+        ditherBand(68, 56, "#0d0d0d", 2);
+        ditherBand(124, 68, "#141414", 2);
+
+        // Crescent moon
+        rect(386, 20, 32, 32, "#e8e8e8");
+        rect(384, 24, 36, 24, "#e8e8e8");
+        rect(390, 18, 24, 36, "#e8e8e8");
+        rect(395, 16, 26, 28, "#050505");
+        rect(393, 20, 30, 20, "#050505");
+
+        // Stars
+        stars.forEach((s) => {
+          const twinkle = (Math.floor(tickCount / 18) + s.phase) % 9 === 0;
+          const col = twinkle ? "#ffffff" : s.big ? "#bdbdbd" : "#666666";
+          rect(s.x, s.y, s.big ? 2 : 1, s.big ? 2 : 1, col);
+        });
+
+        // Drifting pixel clouds
+        const cloudOffset = (tickCount * 0.12) % (W + 120);
+        const drawCloud = (cx: number, cy: number, cw: number) => {
+          const x = ((cx + cloudOffset) % (W + 120)) - 60;
+          rect(x, cy, cw, 5, "#1f1f1f");
+          rect(x + 8, cy - 4, cw - 16, 4, "#292929");
+        };
+        drawCloud(40, 42, 62);
+        drawCloud(210, 62, 48);
+        drawCloud(340, 86, 70);
+
+        drawSkyline(tickCount);
+
+        // Ground plane (pure monochrome stone/asphalt path)
+        rect(0, 190, W, 80, "#1c1c1c");
+        rect(0, 190, W, 2, "#8a8a8a");
+        rect(0, 224, W, 46, "#141414");
+        rect(0, 250, W, 20, "#0a0a0a");
+        // Road dashes / stone flagstones
+        for (let gx = 0; gx < W; gx += 28) {
+          rect(gx + 4, 208, 14, 2, "#404040");
+          rect(gx, 194 + (gx % 3), 6, 2, "#383838");
+        }
+        ditherBand(250, 20, "#1a1a1a", 2);
+
+        drawStations(tickCount);
+        drawChip(tickCount);
+        drawPlayer(tickCount);
+
+        // Falling pixel dust / snow
+        rain.forEach((p) => {
+          p.y = (p.y + p.speed) % 210;
+          p.x = (p.x - 0.1 + W) % W;
+          rect(p.x, p.y, 1, 1, "#7a7a7a");
+        });
+
+        // Update particles
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const pt = particles[i];
+          pt.x += pt.vx;
+          pt.y += pt.vy;
+          pt.life--;
+          if (pt.life <= 0) particles.splice(i, 1);
+          else rect(pt.x, pt.y, pt.size, pt.size, pt.life > 12 ? "#ffffff" : "#6e6e6e");
+        }
+
+        // Subtle scanline bar at top edge of canvas
+        rect(0, (tickCount * 0.7) % H, W, 1, "rgba(255,255,255,0.04)");
+
+        requestAnimationFrame(loop);
+      };
+
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (reduced) {
+        drawSkyline(0);
+        rect(0, 190, W, 80, "#1c1c1c");
+        rect(0, 190, W, 2, "#8a8a8a");
+        drawStations(0);
+        drawChip(0);
+        drawPlayer(0);
+      } else {
+        requestAnimationFrame(loop);
+      }
+    }
+  }
+</script>

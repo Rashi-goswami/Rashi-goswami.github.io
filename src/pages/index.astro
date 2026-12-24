@@ -1,0 +1,789 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import PixelIcon from "../components/PixelIcon.astro";
+import PixelWorld from "../components/PixelWorld.astro";
+import PixelAvatar from "../components/PixelAvatar.astro";
+import PixelArtThumb from "../components/PixelArtThumb.astro";
+import { PROFILE } from "../data/profile";
+import { withBase } from "../lib/url";
+import { getCollection } from "astro:content";
+
+const mdProjects = (await getCollection("projects")).sort(
+  (a, b) => b.data.published.valueOf() - a.data.published.valueOf()
+);
+
+const writeups = await getCollection("writeups");
+const notes = await getCollection("notes");
+const sidequests = await getCollection("sidequests");
+
+type InventoryCard = {
+  id: string;
+  title: string;
+  cat: string;
+  filterKey: string;
+  status: string;
+  rarity: string;
+  description: string;
+  stack: string[];
+  repo?: string;
+  demo?: string;
+  href?: string;
+  artVariant: "dungeon" | "radar" | "shell" | "circuit";
+};
+
+const realCards: InventoryCard[] = mdProjects.map((p, i) => {
+  const rawCat = (p.data.category ?? "OTHER").toUpperCase();
+  const filterKey = rawCat.includes("SEC")
+    ? "SEC"
+    : rawCat.includes("CODE") || rawCat.includes("GAME")
+      ? "CODE"
+      : "APP";
+  const artPool: InventoryCard["artVariant"][] = ["circuit", "radar", "shell", "dungeon"];
+  return {
+    id: `real-${p.id}`,
+    title: p.data.title,
+    cat: rawCat,
+    filterKey,
+    status: p.data.status.toUpperCase(),
+    rarity: p.data.featured ? "LEGEND" : "VERIFIED",
+    description: p.data.description,
+    stack: p.data.stack,
+    repo: p.data.repo,
+    demo: p.data.demo,
+    href: withBase(`projects/${p.id}/`),
+    artVariant: artPool[i % artPool.length]
+  };
+});
+
+const showcaseCards: InventoryCard[] = PROFILE.placeholderProjects.map((p) => ({
+  id: p.slug,
+  title: p.title,
+  cat: p.category,
+  filterKey: p.category,
+  status: p.status,
+  rarity: p.rarity,
+  description: p.description,
+  stack: p.stack,
+  repo: p.repo,
+  demo: p.demo,
+  artVariant: p.artVariant
+}));
+
+const inventory = [...realCards, ...showcaseCards];
+
+const journalSlots = [
+  {
+    slot: "SLOT_01",
+    name: "WRITEUPS",
+    path: "writeups",
+    count: writeups.length,
+    icon: "shield" as const,
+    note: "CTFs, lab rooms, exploit paths & post-mortems."
+  },
+  {
+    slot: "SLOT_02",
+    name: "FIELD NOTES",
+    path: "notes",
+    count: notes.length,
+    icon: "book" as const,
+    note: "Linux commands, network diagrams & quick refs."
+  },
+  {
+    slot: "SLOT_03",
+    name: "SIDE QUESTS",
+    path: "sidequests",
+    count: sidequests.length,
+    icon: "gamepad" as const,
+    note: "Game prototypes, pixel experiments & rabbit holes."
+  }
+];
+---
+
+<BaseLayout activeNav="home">
+  <!-- 01 // HERO & PLAYABLE PIXEL WORLD -->
+  <section id="world" class="hero">
+    <div class="hero-copy">
+      <div class="hero-badge-row">
+        <span class="px-pill inverted"><PixelIcon name="bolt" size={10} /> {PROFILE.osVersion}</span>
+        <span class="px-pill">{PROFILE.location}</span>
+      </div>
+
+      <h1>
+        {PROFILE.firstName}<br />
+        <span class="outline-word">{PROFILE.lastName}</span><span class="caret">_</span>
+      </h1>
+
+      <p class="hero-desc">{PROFILE.tagline}</p>
+
+      <div class="hero-actions">
+        <a class="px-btn primary" href="#about">
+          <PixelIcon name="arrow" size={12} /> START PROFILE
+        </a>
+        <button type="button" class="px-btn" id="hero-open-term">
+          <PixelIcon name="terminal" size={12} /> OPEN TERM
+        </button>
+        <a class="px-btn" href={withBase(PROFILE.resumePath)} target="_blank" rel="noreferrer">
+          <PixelIcon name="disk" size={12} /> RESUME &#8599;
+        </a>
+      </div>
+
+      <div class="hero-meta-strip">
+        {PROFILE.pillars.map((p) => <span>{p}</span>)}
+      </div>
+    </div>
+
+    <PixelWorld />
+  </section>
+
+  <hr class="dither-rule" />
+
+  <!-- 02 // PLAYER DOSSIER (CHARACTER SHEET) -->
+  <section id="about" class="section">
+    <div class="section-header">
+      <div>
+        <p class="eyebrow"><span class="eyebrow-tag">02</span> PLAYER DOSSIER // CHARACTER SHEET</p>
+        <h2>STATS &amp; LOADOUT</h2>
+      </div>
+      <span class="counter-badge"><PixelIcon name="shield" size={12} /> {PROFILE.level}</span>
+    </div>
+
+    <div class="dossier-grid">
+      <aside class="px-win avatar-card">
+        <div class="px-titlebar">
+          <div class="px-titlebar-left">
+            <PixelIcon name="skull" size={12} />
+            <span>AVATAR.SPR</span>
+          </div>
+          <div class="px-win-dots" aria-hidden="true"><span></span><span class="filled"></span></div>
+        </div>
+        <div class="px-win-body">
+          <div class="avatar-frame">
+            <PixelAvatar />
+          </div>
+          <div>
+            <h3 class="avatar-name">{PROFILE.firstName} {PROFILE.lastName}</h3>
+            <div class="avatar-handle">@{PROFILE.handle}</div>
+            <dl class="char-kv">
+              <div><dt>ROLE</dt><dd>{PROFILE.specialty}</dd></div>
+              <div><dt>LVL</dt><dd>{PROFILE.level}</dd></div>
+              <div><dt>LOC</dt><dd>{PROFILE.location}</dd></div>
+              <div><dt>STATUS</dt><dd>{PROFILE.status}</dd></div>
+            </dl>
+          </div>
+        </div>
+      </aside>
+
+      <div class="dossier-main">
+        <div class="px-win">
+          <div class="px-titlebar">
+            <div class="px-titlebar-left">
+              <PixelIcon name="book" size={12} />
+              <span>DOSSIER.TXT</span>
+            </div>
+            <div class="px-win-dots" aria-hidden="true"><span></span><span></span></div>
+          </div>
+          <div class="px-win-body lore-box">
+            <h3>{PROFILE.dossierHeading}</h3>
+            {PROFILE.bioParagraphs.map((para) => <p>{para}</p>)}
+          </div>
+        </div>
+
+        <div class="px-win">
+          <div class="px-titlebar">
+            <div class="px-titlebar-left">
+              <PixelIcon name="chip" size={12} />
+              <span>SKILL_MATRIX.SYS</span>
+            </div>
+            <span style="font-size:var(--fs-ui-sm);color:var(--px-muted);">10-BIT SCALE</span>
+          </div>
+          <div class="px-win-body">
+            <div class="skill-grid">
+              {PROFILE.skills.map((skill) => (
+                <div class="skill-row">
+                  <div class="skill-top">
+                    <span>[{skill.code}] {skill.label}</span>
+                    <span>{skill.level}/10</span>
+                  </div>
+                  <div class="seg-bar" role="meter" aria-label={skill.label} aria-valuemin="0" aria-valuemax="10" aria-valuenow={skill.level}>
+                    {Array.from({ length: 10 }).map((_, idx) => (
+                      <i class={idx < skill.level ? "on" : ""} />
+                    ))}
+                  </div>
+                  <span class="skill-note">{skill.note}</span>
+                </div>
+              ))}
+            </div>
+
+            <div class="loadout-chips" aria-label="Equipped tools and technologies">
+              {PROFILE.loadout.map((item) => (
+                <span class="loadout-chip">{item}</span>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="xp-edu-grid">
+      <div class="px-win">
+        <div class="px-titlebar">
+          <div class="px-titlebar-left">
+            <PixelIcon name="gamepad" size={12} />
+            <span>QUEST_LOG // EXPERIENCE</span>
+          </div>
+          <span style="font-size:var(--fs-ui-sm);color:var(--px-muted);">ACTIVE</span>
+        </div>
+        <div class="px-win-body quest-list">
+          {PROFILE.experience.map((exp) => (
+            <div class="quest-item">
+              <div class="quest-head">
+                <h4>{exp.role}</h4>
+                <span class="quest-period">{exp.period}</span>
+              </div>
+              <p class="quest-org">{exp.org} · {exp.location}</p>
+              <ul class="quest-bullets">
+                {exp.bullets.map((b) => <li>{b}</li>)}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div class="px-win">
+        <div class="px-titlebar">
+          <div class="px-titlebar-left">
+            <PixelIcon name="book" size={12} />
+            <span>EDU_TREE.DAT</span>
+          </div>
+          <span style="font-size:var(--fs-ui-sm);color:var(--px-muted);">ACADEMIC</span>
+        </div>
+        <div class="px-win-body edu-stack">
+          {PROFILE.education.map((ed) => (
+            <div class="edu-item">
+              <h4>{ed.degree}</h4>
+              <p>{ed.school}</p>
+              <small>{ed.period}</small>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+
+    <div class="px-win" style="margin-top:22px;">
+      <div class="px-titlebar">
+        <div class="px-titlebar-left">
+          <PixelIcon name="key" size={12} />
+          <span>CERTIFICATIONS.KEY</span>
+        </div>
+        <span style="font-size:var(--fs-ui-sm);color:var(--px-muted);">CREDENTIALS</span>
+      </div>
+      <div class="px-win-body">
+        <div class="cert-list" aria-label="Certifications" style="margin-top:0;">
+          {PROFILE.certifications.map((cert) =>
+            cert.pdf ? (
+              <div class="cert-card cert-card-has-pdf">
+                <div>
+                  <strong>{cert.name}</strong>
+                  <span>{cert.issuer}</span>
+                </div>
+                <a
+                  class="px-btn sm primary"
+                  href={withBase(cert.pdf)}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={`Open ${cert.name} PDF`}
+                >
+                  VIEW PDF &#8599;
+                </a>
+              </div>
+            ) : (
+              <div class="cert-card">
+                <div>
+                  <strong>{cert.name}</strong>
+                  <span>{cert.issuer}</span>
+                </div>
+                <span class="cert-tag">{cert.tag}</span>
+              </div>
+            )
+          )}
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <hr class="dither-rule" />
+
+  <!-- 03 // INVENTORY & ARMORY (PROJECTS) -->
+  <section id="projects" class="section">
+    <div class="section-header">
+      <div>
+        <p class="eyebrow"><span class="eyebrow-tag">03</span> INVENTORY // EQUIPPED BUILDS</p>
+        <h2>PROJECT CARTRIDGES</h2>
+      </div>
+      <span class="counter-badge" id="inv-count">
+        <PixelIcon name="folder" size={12} /> {String(inventory.length).padStart(2, "0")} ITEMS
+      </span>
+    </div>
+
+    <div class="filter-bar" role="tablist" aria-label="Filter projects by category">
+      {["ALL", "APP", "SEC", "CODE"].map((tab, i) => (
+        <button
+          type="button"
+          class={`filter-tab ${i === 0 ? "active" : ""}`}
+          data-inv-filter={tab}
+          role="tab"
+          aria-selected={i === 0 ? "true" : "false"}
+        >
+          {tab}
+        </button>
+      ))}
+    </div>
+
+    <div class="inventory-grid" id="inventory-grid">
+      {inventory.map((item, idx) => (
+        <article class="item-card" data-cat={item.filterKey}>
+          <div class="item-thumb">
+            <PixelArtThumb variant={item.artVariant} />
+            <span class="item-slot-id">#{String(idx + 1).padStart(2, "0")}</span>
+            <span class="item-rarity">{item.rarity}</span>
+          </div>
+          <div class="item-body">
+            <p class="item-meta">{item.cat} // {item.status}</p>
+            <h3>{item.title}</h3>
+            <p>{item.description}</p>
+            <div class="tag-row">
+              {item.stack.map((t) => <span>{t}</span>)}
+            </div>
+            <div class="item-actions">
+              {item.href && (
+                <a class="px-btn sm primary" href={item.href}>
+                  INSPECT &gt;
+                </a>
+              )}
+              {item.demo && (
+                <a class={`px-btn sm ${item.href ? "" : "primary"}`} href={item.demo} target="_blank" rel="noreferrer">
+                  OPEN &#8599;
+                </a>
+              )}
+              {item.repo && (
+                <a class="px-btn sm" href={item.repo} target="_blank" rel="noreferrer">
+                  {item.filterKey === "CODE" ? "CODEFORCES ↗" : "GITHUB ↗"}
+                </a>
+              )}
+              {item.id === "thm-labs" && (
+                <>
+                  <a class="px-btn sm" href={withBase("assets/thm-ai-security.pdf")} target="_blank" rel="noreferrer">
+                    AI SEC PDF &#8599;
+                  </a>
+                  <a class="px-btn sm" href={withBase("assets/thm-pre-security.pdf")} target="_blank" rel="noreferrer">
+                    PRE SEC PDF &#8599;
+                  </a>
+                </>
+              )}
+            </div>
+          </div>
+        </article>
+      ))}
+    </div>
+
+    <div class="placeholder-note">
+      <PixelIcon name="disk" size={14} />
+      <span>Add more projects anytime by dropping a Markdown file into content/projects/.</span>
+    </div>
+  </section>
+
+  <hr class="dither-rule" />
+
+  <!-- 04 // STATS & ACHIEVEMENTS -->
+  <section id="stats" class="section">
+    <div class="section-header">
+      <div>
+        <p class="eyebrow"><span class="eyebrow-tag">04</span> HIGH SCORES // PROGRESS</p>
+        <h2>STATS &amp; BADGES</h2>
+      </div>
+      <span class="counter-badge"><PixelIcon name="trophy" size={12} /> INTERACTIVE</span>
+    </div>
+
+    <div class="stats-grid">
+      {PROFILE.stats.map((st) => (
+        <div class="stat-card">
+          <div class="stat-card-top">
+            <PixelIcon name={st.icon} size={18} />
+            <span style="font-family:var(--font-ui);font-size:var(--fs-ui-sm);color:var(--px-muted);">STAT</span>
+          </div>
+          <div class="stat-val">{st.value}</div>
+          <div class="stat-label">{st.label}</div>
+          <div class="stat-sub">{st.sub}</div>
+        </div>
+      ))}
+    </div>
+
+    <div class="badge-grid">
+      {PROFILE.achievements.map((ach) => (
+        <div class={`ach-card ${ach.unlocked ? "unlocked" : ""}`} data-ach-id={ach.id}>
+          <div class="ach-icon-box">
+            <PixelIcon name={ach.icon} size={18} />
+          </div>
+          <div>
+            <strong class="ach-title">{ach.title}</strong>
+            <span class="ach-desc">{ach.desc}</span>
+          </div>
+        </div>
+      ))}
+    </div>
+  </section>
+
+  <hr class="dither-rule" />
+
+  <!-- 05 // FIELD ARCHIVE / JOURNAL SAVE SLOTS -->
+  <section id="journal" class="section">
+    <div class="section-header">
+      <div>
+        <p class="eyebrow"><span class="eyebrow-tag">05</span> MEMORY CARD // FIELD ARCHIVE</p>
+        <h2>SELECT A SAVE SLOT</h2>
+      </div>
+      <a class="px-btn sm" href={withBase("journal/")}>ALL LOGS &#8599;</a>
+    </div>
+
+    <div class="slots-grid">
+      {journalSlots.map((slot) => (
+        <a class="save-slot" href={withBase(`journal/?type=${slot.path}`)}>
+          <div>
+            <div class="save-slot-top">
+              <span>{slot.slot}</span>
+              <PixelIcon name={slot.icon} size={16} />
+            </div>
+            <h3>{slot.name}</h3>
+            <p>{slot.note}</p>
+          </div>
+          <div class="save-slot-foot">
+            <span>{String(slot.count).padStart(2, "0")} SAVED</span>
+            <span>LOAD &gt;</span>
+          </div>
+        </a>
+      ))}
+    </div>
+  </section>
+
+  <hr class="dither-rule" />
+
+  <!-- 06 // OPEN CHANNEL / COMMS CONSOLE -->
+  <section id="contact" class="section">
+    <div class="section-header">
+      <div>
+        <p class="eyebrow"><span class="eyebrow-tag">06</span> OPEN CHANNEL // COMMS</p>
+        <h2>TRANSMIT A SIGNAL</h2>
+      </div>
+      <span class="counter-badge" id="active-freq-badge">
+        <PixelIcon name="signal" size={12} /> 144.8 MHz
+      </span>
+    </div>
+
+    <div class="comms-grid">
+      <div class="px-win">
+        <div class="px-titlebar">
+          <div class="px-titlebar-left">
+            <PixelIcon name="signal" size={12} />
+            <span>COMMS_DECK.DSP</span>
+          </div>
+          <span style="font-size:var(--fs-ui-sm);color:var(--px-bright);">RX/TX LOCK</span>
+        </div>
+        <div class="px-win-body signal-panel">
+          <div>
+            <h3 style="margin:0 0 8px;font-family:var(--font-display);font-size:var(--fs-h3);color:var(--px-bright);">
+              {PROFILE.commsHeadline}
+            </h3>
+            <p style="margin:0;font-size:var(--fs-body);color:var(--px-text);">{PROFILE.commsSub}</p>
+          </div>
+
+          <div class="tuner-readout" aria-live="polite">
+            <span class="tuner-ch" id="tuner-ch">CH: EMAIL // 144.8 MHz</span>
+            <span class="tuner-handle" id="tuner-handle">rashigoswami30042007@gmail.com</span>
+          </div>
+
+          <div class="signal-canvas-box" title="Move or drag cursor across the signal bars">
+            <canvas id="signal-wave" width="380" height="90" aria-hidden="true"></canvas>
+            <div style="display:flex;justify-content:space-between;font-family:var(--font-ui);font-size:var(--fs-ui-sm);color:var(--px-muted);margin-top:6px;">
+              <span>SIGNAL_EQ</span>
+              <span>MOVE / DRAG CURSOR</span>
+            </div>
+          </div>
+
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="px-btn sm primary" id="comms-open-term">
+              <PixelIcon name="terminal" size={12} /> PING VIA TERM
+            </button>
+            <button type="button" class="px-btn sm" data-copy="rashigoswami30042007@gmail.com">
+              <PixelIcon name="copy" size={12} /> COPY EMAIL
+            </button>
+            <a class="px-btn sm" href={withBase(PROFILE.resumePath)} target="_blank" rel="noreferrer">
+              <PixelIcon name="disk" size={12} /> RESUME.PDF
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <div class="px-win">
+        <div class="px-titlebar">
+          <div class="px-titlebar-left">
+            <PixelIcon name="chip" size={12} />
+            <span>PATCHBAY // SELECT NODE</span>
+          </div>
+          <span style="font-size:var(--fs-ui-sm);color:var(--px-muted);">06 NODES</span>
+        </div>
+        <div class="px-win-body patchbay-body">
+          <div class="patch-group">
+            <p class="patch-label">[ DIRECT CHANNELS ]</p>
+            <div class="patch-grid">
+              {PROFILE.socials
+                .filter((c) => c.group === "DIRECT")
+                .map((ch) => (
+                  <div
+                    class="patch-node"
+                    data-freq={ch.freq}
+                    data-ch={ch.label}
+                    data-handle={ch.handle}
+                  >
+                    <div class="patch-node-top">
+                      <span class="patch-freq">{ch.freq}</span>
+                      <i class="patch-led" aria-hidden="true"></i>
+                    </div>
+                    <div class="patch-node-mid">
+                      <PixelIcon name={ch.icon} size={18} />
+                      <div>
+                        <strong>{ch.label}</strong>
+                        <span>{ch.handle}</span>
+                      </div>
+                    </div>
+                    <div class="patch-node-actions">
+                      {ch.copyable && (
+                        <button type="button" class="px-btn sm" data-copy={ch.copyable} title={`Copy ${ch.label}`}>
+                          COPY
+                        </button>
+                      )}
+                      <a
+                        class="px-btn sm primary"
+                        href={ch.href}
+                        target={ch.href.startsWith("mailto:") ? undefined : "_blank"}
+                        rel="noreferrer"
+                      >
+                        CONNECT &#8599;
+                      </a>
+                    </div>
+                  </div>
+                ))}
+            </div>
+          </div>
+
+          <div class="patch-group">
+            <p class="patch-label">[ ARENA &amp; CODE NODES ]</p>
+            <div class="patch-grid">
+              {PROFILE.socials
+                .filter((c) => c.group === "ARENA")
+                .map((ch) => (
+                  <a
+                    class="patch-node patch-node-link"
+                    href={ch.href}
+                    target="_blank"
+                    rel="noreferrer"
+                    data-freq={ch.freq}
+                    data-ch={ch.label}
+                    data-handle={ch.handle}
+                  >
+                    <div class="patch-node-top">
+                      <span class="patch-freq">{ch.freq}</span>
+                      <i class="patch-led" aria-hidden="true"></i>
+                    </div>
+                    <div class="patch-node-mid">
+                      <PixelIcon name={ch.icon} size={18} />
+                      <div>
+                        <strong>{ch.label}</strong>
+                        <span>{ch.handle}</span>
+                      </div>
+                    </div>
+                    <span class="patch-go">TUNE IN &#8599;</span>
+                  </a>
+                ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</BaseLayout>
+
+<script>
+  // Open terminal buttons
+  document.getElementById("hero-open-term")?.addEventListener("click", () => {
+    window.dispatchEvent(new CustomEvent("px:open-term"));
+  });
+  document.getElementById("comms-open-term")?.addEventListener("click", () => {
+    window.dispatchEvent(new CustomEvent("px:open-term"));
+  });
+
+  // Inventory filter tabs
+  const tabs = document.querySelectorAll<HTMLButtonElement>("[data-inv-filter]");
+  const cards = document.querySelectorAll<HTMLElement>("#inventory-grid .item-card");
+  const invCount = document.getElementById("inv-count");
+
+  tabs.forEach((tab) => {
+    tab.addEventListener("click", () => {
+      const f = tab.dataset.invFilter || "ALL";
+      tabs.forEach((t) => {
+        const active = t === tab;
+        t.classList.toggle("active", active);
+        t.setAttribute("aria-selected", String(active));
+      });
+      let visible = 0;
+      cards.forEach((c) => {
+        const match = f === "ALL" || c.dataset.cat === f;
+        c.classList.toggle("hidden", !match);
+        if (match) visible++;
+      });
+      if (invCount) invCount.textContent = `${String(visible).padStart(2, "0")} ITEMS`;
+    });
+  });
+
+  // Template slot toast hint
+  document.querySelectorAll<HTMLButtonElement>("[data-slot-info]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      window.dispatchEvent(
+        new CustomEvent("px:toast", {
+          detail: {
+            title: btn.dataset.slotInfo || "TEMPLATE SLOT",
+            sub: "Send your project details to populate this cartridge."
+          }
+        })
+      );
+    });
+  });
+
+  // Copy comms ID button
+  document.querySelectorAll<HTMLButtonElement>("[data-copy]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const val = btn.dataset.copy || "";
+      try {
+        await navigator.clipboard.writeText(val);
+        window.dispatchEvent(
+          new CustomEvent("px:toast", {
+            detail: { title: "COPIED TO CLIPBOARD", sub: val }
+          })
+        );
+      } catch {
+        window.dispatchEvent(
+          new CustomEvent("px:toast", {
+            detail: { title: "COPY MANUAL", sub: val }
+          })
+        );
+      }
+    });
+  });
+
+  // Interactive Patchbay frequency tuner + calm, mouse-reactive pixel equalizer
+  const tunerCh = document.getElementById("tuner-ch");
+  const tunerHandle = document.getElementById("tuner-handle");
+  const freqBadge = document.getElementById("active-freq-badge");
+
+  const wave = document.getElementById("signal-wave") as HTMLCanvasElement | null;
+  const cols = 38;
+  const heights = new Float32Array(cols).fill(10);
+  const targets = new Float32Array(cols).fill(10);
+  let rafId = 0;
+
+  const setRestTargets = () => {
+    for (let i = 0; i < cols; i++) {
+      targets[i] = 8 + ((i * 7) % 9 === 0 ? 4 : 0);
+    }
+  };
+  setRestTargets();
+
+  const drawWave = () => {
+    if (!wave) return;
+    const wctx = wave.getContext("2d");
+    if (!wctx) return;
+    wctx.imageSmoothingEnabled = false;
+    const W = wave.width;
+    const H = wave.height;
+
+    let moving = false;
+    for (let i = 0; i < cols; i++) {
+      const diff = targets[i] - heights[i];
+      if (Math.abs(diff) > 0.35) {
+        heights[i] += diff * 0.22;
+        moving = true;
+      } else {
+        heights[i] = targets[i];
+      }
+    }
+
+    wctx.fillStyle = "#050505";
+    wctx.fillRect(0, 0, W, H);
+    wctx.fillStyle = "#191919";
+    for (let y = 18; y < H; y += 18) wctx.fillRect(0, y, W, 1);
+    for (let x = 20; x < W; x += 20) wctx.fillRect(x, 0, 1, H);
+
+    const bw = Math.floor(W / cols) - 2;
+    for (let i = 0; i < cols; i++) {
+      const quantized = Math.max(4, Math.floor(heights[i] / 6) * 6);
+      const x = i * (bw + 2) + 2;
+      for (let seg = 0; seg < quantized; seg += 6) {
+        const bright = seg + 6 >= quantized;
+        wctx.fillStyle = bright ? "#ffffff" : seg > quantized * 0.5 ? "#8c8c8c" : "#404040";
+        wctx.fillRect(x, H - seg - 6, bw, 4);
+      }
+    }
+
+    if (moving) {
+      rafId = requestAnimationFrame(drawWave);
+    } else {
+      rafId = 0;
+    }
+  };
+
+  const kickWave = () => {
+    if (!rafId) rafId = requestAnimationFrame(drawWave);
+  };
+
+  // Drive equalizer strictly from pointer position (calm when idle!)
+  const updateFromPointer = (clientX: number, clientY: number, el: HTMLElement) => {
+    const rect = el.getBoundingClientRect();
+    const nx = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const ny = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+    const center = nx * (cols - 1);
+    const maxPeak = 18 + (1 - ny) * 66;
+    for (let i = 0; i < cols; i++) {
+      const dist = Math.abs(i - center);
+      const falloff = Math.exp(-(dist * dist) / 22);
+      targets[i] = 8 + falloff * maxPeak;
+    }
+    kickWave();
+  };
+
+  const contactSection = document.getElementById("contact");
+  if (wave && contactSection) {
+    contactSection.addEventListener("pointermove", (e) => {
+      updateFromPointer(e.clientX, e.clientY, contactSection);
+    });
+    contactSection.addEventListener("pointerdown", (e) => {
+      updateFromPointer(e.clientX, e.clientY, contactSection);
+    });
+    contactSection.addEventListener("pointerleave", () => {
+      setRestTargets();
+      kickWave();
+    });
+    drawWave();
+  }
+
+  document.querySelectorAll<HTMLElement>(".patch-node").forEach((node) => {
+    const tune = () => {
+      const ch = node.dataset.ch || "EMAIL";
+      const freq = node.dataset.freq || "144.8 MHz";
+      const handle = node.dataset.handle || "";
+      if (tunerCh) tunerCh.textContent = `CH: ${ch} // ${freq}`;
+      if (tunerHandle) tunerHandle.textContent = handle;
+      if (freqBadge) freqBadge.textContent = freq;
+    };
+    node.addEventListener("mouseenter", tune);
+    node.addEventListener("focusin", tune);
+  });
+</script>
