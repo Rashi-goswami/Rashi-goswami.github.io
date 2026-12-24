@@ -2,8 +2,7 @@ import { defineConfig } from "astro/config";
 
 export default defineConfig({
   site: "https://rashi-goswami.github.io",
-  // Matches the GitHub repository name. If you rename the repository,
-  // update this value to "/your-new-repository-name".
-  base: "/RashiGoswami-portfolio",
+  // Root user site (repository must be named Rashi-goswami.github.io)
+  base: "/",
   output: "static"
 });
